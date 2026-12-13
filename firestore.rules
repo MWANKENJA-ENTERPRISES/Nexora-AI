@@ -1,0 +1,314 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-deny everything not explicitly allowed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'mrmwankenja@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isPublicRegistrationAllowed() {
+      return !exists(/databases/$(database)/documents/platform_config/settings) ||
+             get(/databases/$(database)/documents/platform_config/settings).data.publicRegistration == true;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.role in ['user', 'owner', 'admin'] &&
+             data.creditsBalance is int && data.creditsBalance >= 0 && data.creditsBalance <= 10000000 &&
+             data.totalGenerations is int && data.totalGenerations >= 0 && data.totalGenerations <= 10000000 &&
+             data.preferredLanguage in ['en', 'sw'] &&
+             data.darkTheme is bool &&
+             data.accountStatus in ['active', 'suspended'] &&
+             data.subscriptionTier in ['free', 'creator', 'studio', 'owner'] &&
+             (!('lastRefundedGenerationId' in data) || (data.lastRefundedGenerationId is string && data.lastRefundedGenerationId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGeneration(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.mediaType in ['image', 'video', 'audio'] &&
+             data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 64 &&
+             data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 100 &&
+             data.engineBackend in ['firebase_ai_logic', 'self_hosted_gpu_worker'] &&
+             data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000 &&
+             (!('negativePrompt' in data) || (data.negativePrompt is string && data.negativePrompt.size() <= 2000)) &&
+             data.aspectRatio in ['9:16', '16:9', '1:1', '4:5', '3:2'] &&
+             data.resolution in ['480p', '720p', '1080p', '1K', '2K', '4K'] &&
+             data.nativeResolution is bool &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 60 &&
+             (!('cameraMovement' in data) || (data.cameraMovement is string && data.cameraMovement.size() <= 64)) &&
+             (!('audioLanguage' in data) || (data.audioLanguage is string && data.audioLanguage.size() <= 16)) &&
+             data.status in ['queued', 'processing', 'completed', 'failed', 'cancelled'] &&
+             data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.creditsCharged is int && data.creditsCharged >= 0 && data.creditsCharged <= 10000 &&
+             data.refunded is bool &&
+             (!('workerJobId' in data) || (data.workerJobId is string && data.workerJobId.size() <= 128)) &&
+             (!('outputUrl' in data) || (data.outputUrl is string && data.outputUrl.size() <= 1000)) &&
+             (!('localFilePath' in data) || (data.localFilePath is string && data.localFilePath.size() <= 500)) &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 1000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.txType in ['DEBIT', 'REFUND', 'PURCHASE', 'ADMIN_GRANT', 'ADMIN_DEDUCT'] &&
+             data.creditsDelta is int && data.creditsDelta >= -100000 && data.creditsDelta <= 1000000 &&
+             data.amountTzs is int && data.amountTzs >= 0 && data.amountTzs <= 100000000 &&
+             data.paymentMethod in ['NONE', 'MPESA', 'MIXX_BY_YAS', 'AIRTEL_MONEY', 'HALOPESA', 'ADMIN'] &&
+             (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 128)) &&
+             (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
+             data.status in ['completed', 'pending_verification', 'rejected'] &&
+             data.note is string && data.note.size() >= 1 && data.note.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCreditPackage(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.credits is int && data.credits >= 1 && data.credits <= 1000000 &&
+             data.priceTzs is int && data.priceTzs >= 0 && data.priceTzs <= 100000000 &&
+             (!('badge' in data) || (data.badge is string && data.badge.size() <= 40)) &&
+             data.active is bool &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiModelConfig(data) {
+      return data.modelKey is string && data.modelKey.size() >= 2 && data.modelKey.size() <= 80 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+             data.category in ['video', 'image', 'audio', 'director'] &&
+             data.licenseName is string && data.licenseName.size() >= 2 && data.licenseName.size() <= 100 &&
+             data.minVramGb is int && data.minVramGb >= 0 && data.minVramGb <= 256 &&
+             data.supportsQuantization is bool &&
+             (data.creditMultiplier is int || data.creditMultiplier is float) &&
+             data.creditMultiplier >= 0 && data.creditMultiplier <= 50 &&
+             data.enabled is bool &&
+             data.runtimeHost in ['self_hosted_gpu_worker', 'firebase_ai_logic'] &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.publicRegistration is bool &&
+             data.workerBaseUrl is string && data.workerBaseUrl.size() <= 500 &&
+             data.storageMode in ['local_worker', 's3_compatible'] &&
+             (!('storageEndpoint' in data) || (data.storageEndpoint is string && data.storageEndpoint.size() <= 500)) &&
+             data.imageCostCredits is int && data.imageCostCredits >= 0 && data.imageCostCredits <= 1000 &&
+             data.video5sCostCredits is int && data.video5sCostCredits >= 0 && data.video5sCostCredits <= 5000 &&
+             data.video15sCostCredits is int && data.video15sCostCredits >= 0 && data.video15sCostCredits <= 10000 &&
+             data.video60sCostCredits is int && data.video60sCostCredits >= 0 && data.video60sCostCredits <= 20000 &&
+             data.audioCostCredits is int && data.audioCostCredits >= 0 && data.audioCostCredits <= 1000 &&
+             data.upscaleCostCredits is int && data.upscaleCostCredits >= 0 && data.upscaleCostCredits <= 2000 &&
+             data.tzsPerCredit is int && data.tzsPerCredit >= 1 && data.tzsPerCredit <= 100000 &&
+             data.livePaymentsActive is bool &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSystemLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.severity in ['info', 'warning', 'error'] &&
+             data.component is string && data.component.size() >= 1 && data.component.size() <= 64 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 2000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- 1. USERS COLLECTION & SUBCOLLECTIONS ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'creditsBalance', 'totalGenerations', 'preferredLanguage', 'darkTheme', 'accountStatus', 'subscriptionTier', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'role', 'creditsBalance', 'totalGenerations', 'preferredLanguage', 'darkTheme', 'accountStatus', 'subscriptionTier', 'lastRefundedGenerationId', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (
+                           request.auth.uid == userId &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().role == 'user' &&
+                           incoming().accountStatus == 'active' &&
+                           incoming().subscriptionTier == 'free' &&
+                           incoming().creditsBalance == 25 &&
+                           incoming().totalGenerations == 0 &&
+                           isPublicRegistrationAllowed()
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           request.auth.uid == userId &&
+                           existing().accountStatus == 'active' &&
+                           incoming().role == existing().role &&
+                           incoming().accountStatus == existing().accountStatus &&
+                           incoming().subscriptionTier == existing().subscriptionTier &&
+                           incoming().email == existing().email &&
+                           (
+                             // Action 1: Preferences & Profile update
+                             (
+                               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'darkTheme', 'updatedAt'])
+                             ) ||
+                             // Action 2: Credit deduction when submitting a job (never increases credits)
+                             (
+                               incoming().diff(existing()).affectedKeys().hasOnly(['creditsBalance', 'totalGenerations', 'updatedAt']) &&
+                               incoming().creditsBalance < existing().creditsBalance &&
+                               incoming().creditsBalance >= 0 &&
+                               incoming().totalGenerations == existing().totalGenerations + 1
+                             ) ||
+                             // Action 3: Verified failure refund paired atomically with generation doc transition
+                             (
+                               incoming().diff(existing()).affectedKeys().hasOnly(['creditsBalance', 'lastRefundedGenerationId', 'updatedAt']) &&
+                               ('lastRefundedGenerationId' in incoming()) &&
+                               incoming().lastRefundedGenerationId != existing().get('lastRefundedGenerationId', '') &&
+                               get(/databases/$(database)/documents/users/$(userId)/generations/$(incoming().lastRefundedGenerationId)).data.refunded == false &&
+                               get(/databases/$(database)/documents/users/$(userId)/generations/$(incoming().lastRefundedGenerationId)).data.status in ['queued', 'processing'] &&
+                               getAfter(/databases/$(database)/documents/users/$(userId)/generations/$(incoming().lastRefundedGenerationId)).data.status == 'failed' &&
+                               getAfter(/databases/$(database)/documents/users/$(userId)/generations/$(incoming().lastRefundedGenerationId)).data.refunded == true &&
+                               incoming().creditsBalance == existing().creditsBalance + get(/databases/$(database)/documents/users/$(userId)/generations/$(incoming().lastRefundedGenerationId)).data.creditsCharged
+                             )
+                           )
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Subcollection: Generations
+      match /generations/{generationId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(generationId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(generationId) &&
+                         isValidGeneration(incoming()) &&
+                         incoming().userId == userId &&
+                         incoming().refunded == false &&
+                         incoming().keys().hasAll(['userId', 'mediaType', 'mode', 'modelId', 'engineBackend', 'prompt', 'aspectRatio', 'resolution', 'nativeResolution', 'durationSeconds', 'status', 'progressPercent', 'creditsCharged', 'refunded', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'mediaType', 'mode', 'modelId', 'engineBackend', 'prompt', 'negativePrompt', 'aspectRatio', 'resolution', 'nativeResolution', 'durationSeconds', 'cameraMovement', 'audioLanguage', 'status', 'progressPercent', 'creditsCharged', 'refunded', 'workerJobId', 'outputUrl', 'localFilePath', 'errorMessage', 'createdAt', 'updatedAt']) &&
+                         (request.auth.uid == userId || isAdmin());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(generationId) &&
+                         isValidGeneration(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().creditsCharged == existing().creditsCharged &&
+                         (
+                           isAdmin() ||
+                           (
+                             request.auth.uid == userId &&
+                             existing().status in ['queued', 'processing'] &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPercent', 'workerJobId', 'outputUrl', 'localFilePath', 'errorMessage', 'refunded', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(generationId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // Subcollection: Transactions
+      match /transactions/{transactionId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(transactionId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'txType', 'creditsDelta', 'amountTzs', 'paymentMethod', 'status', 'note', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'txType', 'creditsDelta', 'amountTzs', 'paymentMethod', 'paymentReference', 'phoneNumber', 'status', 'note', 'createdAt']) &&
+                         (
+                           isAdmin() ||
+                           (
+                             request.auth.uid == userId &&
+                             (
+                               (incoming().txType == 'DEBIT' && incoming().creditsDelta <= 0 && incoming().status == 'completed') ||
+                               (incoming().txType == 'REFUND' && incoming().creditsDelta >= 0 && incoming().status == 'completed') ||
+                               (incoming().txType == 'PURCHASE' && incoming().creditsDelta > 0 && incoming().status == 'pending_verification')
+                             )
+                           )
+                         );
+
+        allow update, delete: if isAdmin() && isValidId(userId) && isValidId(transactionId);
+      }
+    }
+
+    // --- 2. CREDIT PACKAGES ---
+    match /credit_packages/{packageId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(packageId) && isValidCreditPackage(incoming());
+      allow delete: if isAdmin() && isValidId(packageId);
+    }
+
+    // --- 3. AI MODELS REGISTRY ---
+    match /ai_models/{modelId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(modelId) && isValidAiModelConfig(incoming());
+      allow delete: if isAdmin() && isValidId(modelId);
+    }
+
+    // --- 4. PLATFORM CONFIG ---
+    match /platform_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(configId) && isValidPlatformConfig(incoming());
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // --- 5. SYSTEM LOGS ---
+    match /system_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidSystemLog(incoming()) && incoming().userId == request.auth.uid;
+      allow update, delete: if isAdmin() && isValidId(logId);
+    }
+
+    // --- 6. ADMINS ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming());
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

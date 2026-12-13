@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "NEXORA AI user account profile, credit balance, role, and preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Google account email" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "role": { "type": "string", "enum": ["user", "owner", "admin"], "description": "RBAC role" },
+        "creditsBalance": { "type": "integer", "description": "Current generation credit balance" },
+        "totalGenerations": { "type": "integer", "description": "Total completed or submitted generations" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "sw"], "description": "UI language (English or Swahili)" },
+        "darkTheme": { "type": "boolean", "description": "Dark mode preference" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"], "description": "Account status" },
+        "subscriptionTier": { "type": "string", "enum": ["free", "creator", "studio", "owner"], "description": "Subscription tier" },
+        "lastRefundedGenerationId": { "type": "string", "description": "Last generation ID refunded to prevent duplicate refunds" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "email", "displayName", "role", "creditsBalance", "totalGenerations", "preferredLanguage", "darkTheme", "accountStatus", "subscriptionTier", "createdAt", "updatedAt"]
+    },
+    "GenerationRecord": {
+      "title": "GenerationRecord",
+      "description": "User image, video, or audio generation job record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "mediaType": { "type": "string", "enum": ["image", "video", "audio"], "description": "Generated media type" },
+        "mode": { "type": "string", "description": "Generation mode (text_to_video, image_to_video, text_to_image, image_to_image, tts_swahili, etc.)" },
+        "modelId": { "type": "string", "description": "Model identifier (e.g. wan-2.2, ltx-video, flux-1-dev, gemini-nano-banana-2.1)" },
+        "engineBackend": { "type": "string", "enum": ["firebase_ai_logic", "self_hosted_gpu_worker"], "description": "Execution backend" },
+        "prompt": { "type": "string", "description": "Generation prompt" },
+        "negativePrompt": { "type": "string", "description": "Optional negative prompt" },
+        "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5", "3:2"], "description": "Output aspect ratio" },
+        "resolution": { "type": "string", "enum": ["480p", "720p", "1080p", "1K", "2K", "4K"], "description": "Output resolution" },
+        "nativeResolution": { "type": "boolean", "description": "Whether output is native resolution or upscaled" },
+        "durationSeconds": { "type": "integer", "description": "Video duration in seconds (0 for images)" },
+        "cameraMovement": { "type": "string", "description": "Camera motion preset" },
+        "audioLanguage": { "type": "string", "description": "Voiceover language (none, sw, en)" },
+        "status": { "type": "string", "enum": ["queued", "processing", "completed", "failed", "cancelled"], "description": "Job status" },
+        "progressPercent": { "type": "integer", "description": "0 to 100 real worker progress" },
+        "creditsCharged": { "type": "integer", "description": "Credits deducted (0 for owner)" },
+        "refunded": { "type": "boolean", "description": "Whether failed job credits were refunded" },
+        "workerJobId": { "type": "string", "description": "External FastAPI job ID" },
+        "outputUrl": { "type": "string", "description": "Remote worker media URL" },
+        "localFilePath": { "type": "string", "description": "Local device file path" },
+        "errorMessage": { "type": "string", "description": "Failure details if failed" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mediaType", "mode", "modelId", "engineBackend", "prompt", "aspectRatio", "resolution", "nativeResolution", "durationSeconds", "status", "progressPercent", "creditsCharged", "refunded", "createdAt", "updatedAt"]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Credit ledger and TZS mobile money payment transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "txType": { "type": "string", "enum": ["DEBIT", "REFUND", "PURCHASE", "ADMIN_GRANT", "ADMIN_DEDUCT"] },
+        "creditsDelta": { "type": "integer" },
+        "amountTzs": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["NONE", "MPESA", "MIXX_BY_YAS", "AIRTEL_MONEY", "HALOPESA", "ADMIN"] },
+        "paymentReference": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["completed", "pending_verification", "rejected"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "txType", "creditsDelta", "amountTzs", "paymentMethod", "status", "note", "createdAt"]
+    },
+    "CreditPackage": {
+      "title": "CreditPackage",
+      "description": "Commercial TZS credit package.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "credits": { "type": "integer" },
+        "priceTzs": { "type": "integer" },
+        "badge": { "type": "string" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "credits", "priceTzs", "active", "updatedAt"]
+    },
+    "AiModelConfig": {
+      "title": "AiModelConfig",
+      "description": "Managed AI model definition and hardware profile.",
+      "type": "object",
+      "properties": {
+        "modelKey": { "type": "string" },
+        "displayName": { "type": "string" },
+        "category": { "type": "string", "enum": ["video", "image", "audio", "director"] },
+        "licenseName": { "type": "string" },
+        "minVramGb": { "type": "integer" },
+        "supportsQuantization": { "type": "boolean" },
+        "creditMultiplier": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "runtimeHost": { "type": "string", "enum": ["self_hosted_gpu_worker", "firebase_ai_logic"] },
+        "notes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["modelKey", "displayName", "category", "licenseName", "minVramGb", "supportsQuantization", "creditMultiplier", "enabled", "runtimeHost", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Owner-controlled platform settings, pricing, and worker endpoint.",
+      "type": "object",
+      "properties": {
+        "publicRegistration": { "type": "boolean" },
+        "workerBaseUrl": { "type": "string" },
+        "storageMode": { "type": "string", "enum": ["local_worker", "s3_compatible"] },
+        "storageEndpoint": { "type": "string" },
+        "imageCostCredits": { "type": "integer" },
+        "video5sCostCredits": { "type": "integer" },
+        "video15sCostCredits": { "type": "integer" },
+        "video60sCostCredits": { "type": "integer" },
+        "audioCostCredits": { "type": "integer" },
+        "upscaleCostCredits": { "type": "integer" },
+        "tzsPerCredit": { "type": "integer" },
+        "livePaymentsActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["publicRegistration", "workerBaseUrl", "storageMode", "imageCostCredits", "video5sCostCredits", "video15sCostCredits", "video60sCostCredits", "audioCostCredits", "upscaleCostCredits", "tzsPerCredit", "livePaymentsActive", "updatedAt"]
+    },
+    "SystemLog": {
+      "title": "SystemLog",
+      "description": "Error and telemetry audit log for owner monitoring.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+        "component": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "severity", "component", "message", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Explicit administrator UID marker.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles isolated by UID."
+    },
+    "/users/{userId}/generations/{generationId}": {
+      "schema": { "$ref": "#/entities/GenerationRecord" },
+      "description": "User-scoped generation jobs and history."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/CreditTransaction" },
+      "description": "User-scoped credit and TZS payment ledger."
+    },
+    "/credit_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/CreditPackage" },
+      "description": "Commercial TZS credit packages."
+    },
+    "/ai_models/{modelId}": {
+      "schema": { "$ref": "#/entities/AiModelConfig" },
+      "description": "AI model catalog and hardware specs."
+    },
+    "/platform_config/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global platform configuration and pricing."
+    },
+    "/system_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SystemLog" },
+      "description": "Owner-visible error and telemetry logs."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Administrator privilege markers."
+    }
+  }
+}

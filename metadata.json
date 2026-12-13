@@ -1,0 +1,6 @@
+{
+  "name": "Nexora AI",
+  "description": "AI image, video, and Swahili/English audio creation platform by NEXORA AI PRESS with self-hosted GPU worker integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
